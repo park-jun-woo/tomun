@@ -1,0 +1,31 @@
+Tomun
+Copyright (c) 2026 Park Junwoo
+https://github.com/park-jun-woo/tomun
+
+Tomun의 자체 소스와 문서에는 MIT 라이선스가 적용된다. 전문은 LICENSE에 있다.
+
+이 저장소는 외부 모듈을 소스 트리에 포함하지 않는다. 아래는 소스에서
+직접 참조하는 모듈과 생성한 서버의 주요 의존성이다. 각 프로젝트에는
+해당 라이선스가 적용된다.
+
+Go SDK 및 중개 서버
+- coder/websocket — ISC
+  https://github.com/coder/websocket
+  SDK의 go/go.mod는 v1.8.15를 지정한다. 서버의 버전은 생성 시 결정된다.
+
+중개 서버
+- pgx/v5 — MIT
+  https://github.com/jackc/pgx
+- Tangine, Tangstd, Tangweb — MIT
+  https://github.com/tangine/tangine
+  https://github.com/tangine/tangstd
+  https://github.com/tangine/tangweb
+- Cobra — Apache-2.0
+  https://github.com/spf13/cobra
+- pflag — BSD-3-Clause
+  https://github.com/spf13/pflag
+
+용골로 생성한 백엔드와 실행 파일은 이 저장소에 포함되지 않는다.
+바이너리를 재배포할 때는 go version -m으로 실제 포함된 모듈과 버전을
+확인하고 Go 런타임과 직간접 의존성이 요구하는 라이선스 및 고지를
+함께 제공한다. 이 목록은 특정 바이너리의 전체 고지를 대신하지 않는다.

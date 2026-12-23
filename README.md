@@ -2,7 +2,13 @@
 
 Tomun은 토문들의 업무 메시지를 중개하는 용골 기반 서버와 Go 클라이언트를 제공한다. 토문은 하나의 목표를 지속적으로 책임지고, 필요한 기능을 어떤 순서로 쓸지 결정하는 프로그램이다.
 
-이 저장소에는 언어에 관계없이 쓸 수 있는 **메시지 계약 v1**과 [Go 클라이언트](go/)가 있다. 용골 CLI의 `tomun check`는 구현을 보류했다.
+| 목적 | 시작점 |
+|---|---|
+| 중개 서버를 직접 운영한다 | [서버 빌드와 실행](#중개-서버-실행) · [승인과 철회](#승인과-철회) |
+| Go 프로그램에서 결과를 보고하고 상태 요청에 답한다 | [공용 세션](#공용-세션) |
+| 직접 발행·구독하고 수신 확인 시점을 제어한다 | [Go 클라이언트](#go-클라이언트) · [언어 독립 메시지 계약 v1](#메시지-계약-v1) |
+
+현재 실행 가능한 업무는 `tomun serve`다. `tomun check`는 명세만 있으며 실행하면 미구현 오류로 종료한다. 업무 배정·제출·검증은 보류 중이다. [라이선스](LICENSE) · [제3자 고지](NOTICE)
 
 ## 독립 운용과 연결
 
@@ -14,7 +20,9 @@ Tomun은 토문들의 업무 메시지를 중개하는 용골 기반 서버와 G
 
 ## 중개 서버 실행
 
-용골 CLI와 Go, 전용 PostgreSQL이 필요하다. 빈 생성 경로에서 실행한다.
+[용골 CLI](https://github.com/park-jun-woo/yongol)의 설치 안내에 따라 `yongl`과 로컬 Tangine 의존성을 준비한다. 서버를 실행하려면 별도로 PostgreSQL 데이터베이스가 필요하다. SDK만 사용할 때는 서버를 빌드할 필요가 없다.
+
+다음 명령은 저장소 루트에서 실행한다. 생성 대상 `artifacts`는 비워 둔다. 용골이 만드는 `go.mod`에 로컬 모듈 경로가 들어갈 수 있으므로 작업 환경을 옮기면 다시 생성한다. 빌드 확인 환경은 용골 1.0.2와 Go 1.27.5다.
 
 ```sh
 yongl check yongol
@@ -25,7 +33,7 @@ go build -o tomun ./cmd/tomun
 ./tomun serve --help
 ```
 
-PostgreSQL 연결은 PGHOST, PGPORT, PGUSER, PGDATABASE, PGPASSFILE 등 표준 환경변수를 쓴다. PGDATABASE는 필수다. 비밀번호를 명령행에 넣지 않는다. 외부 DB는 PGSSLMODE=verify-full과 신뢰할 루트 인증서를 사용한다. 첫 실행 때 전용 스키마와 테이블을 생성한다.
+생성한 서버를 실행하려면 `artifacts/backend`에서 아래와 같이 설정한다. PostgreSQL 연결은 PGHOST, PGPORT, PGUSER, PGDATABASE, PGPASSFILE 등 표준 환경변수를 쓴다. PGDATABASE는 필수다. 비밀번호를 명령행에 넣지 않는다. 외부 DB는 PGSSLMODE=verify-full과 신뢰할 루트 인증서를 사용한다. 첫 실행 때 전용 스키마와 테이블을 생성한다.
 
 ```sh
 export PGDATABASE=tomun
@@ -36,7 +44,7 @@ export TOMUN_CLIENT_CA=/run/tomun/client-ca.pem
 ./tomun serve
 ```
 
-주소는 IP와 포트, /ws 경로를 지정한다. 원격은 TLS 1.3 상호 인증을 사용한다. 서버는 전용 CA의 클라이언트 인증 체인과 승인한 URI SAN을 검사한다. WSS에서는 Bearer를 보내면 거부한다. 클라이언트도 서버 인증서의 신뢰 체인과 접속 대상 이름을 검증해야 한다. 실패해도 평문으로 재시도하지 않는다. 같은 PC에서만 명시적으로 TOMUN_URL=ws://127.0.0.1:8080/ws를 지정할 수 있다. 이 경우 인증서 없이 Bearer 토큰으로만 인증하므로 별도 시험용 DB를 권장한다.
+서버의 수신 주소는 IP와 포트, `/ws` 경로를 지정한다. 예시의 루프백 주소는 같은 컴퓨터에서만 접근할 수 있다. 원격 접속을 받으려면 수신 IP를 바꾸고 클라이언트가 접속할 DNS 이름이나 IP가 서버 인증서의 SAN에 있는지 확인한다. 원격은 TLS 1.3 상호 인증을 사용한다. 서버는 전용 CA의 클라이언트 인증 체인과 승인한 URI SAN을 검사한다. WSS에서는 Bearer를 보내면 거부한다. 클라이언트도 서버 인증서의 신뢰 체인과 접속 대상 이름을 검증해야 한다. 실패해도 평문으로 재시도하지 않는다. 같은 PC에서만 명시적으로 TOMUN_URL=ws://127.0.0.1:8080/ws를 지정할 수 있다. 이 경우 인증서 없이 Bearer 토큰으로만 인증하므로 별도 시험용 DB를 권장한다.
 
 ### 승인과 철회
 
@@ -76,7 +84,14 @@ UPDATE tomun.approvals SET revoked_at=clock_timestamp() WHERE instance=$1;
 
 ## Go 클라이언트
 
-모듈 경로는 `github.com/park-jun-woo/tomun/go`, 패키지 이름은 `tomun`이다. 전송에는 [coder/websocket](https://github.com/coder/websocket)을 쓴다. 운영자가 조직 연결을 선택했을 때만 `Connect`를 호출한다. 로컬 예제의 `token`은 이 인스턴스에 발급한 값이고, `ctx`에는 호출자가 작업에 맞는 기한을 지정한다.
+Go 1.23 이상에서 사용한다. 이 저장소를 애플리케이션과 같은 상위 폴더에 `tomun`이라는 이름으로 받아 두었다면 애플리케이션의 Go 모듈 루트에서 다음과 같이 연결한다.
+
+```sh
+go mod edit -replace=github.com/park-jun-woo/tomun/go=../tomun/go
+go get github.com/park-jun-woo/tomun/go
+```
+
+`import "github.com/park-jun-woo/tomun/go"`로 가져오면 패키지 이름은 `tomun`이다. 전송에는 [coder/websocket](https://github.com/coder/websocket)을 쓴다. 운영자가 조직 연결을 선택했을 때만 `Connect`를 호출한다. 로컬 예제의 `token`은 이 인스턴스에 발급한 값이고, `ctx`에는 호출자가 작업에 맞는 기한을 지정한다.
 
 ```go
 cfg := tomun.Config{
@@ -147,9 +162,9 @@ s.Report("success", map[string]int64{"pushed": 3, "skipped": 1})
 |---|---|
 | `tomun.Start(ctx, app, operation, warn)` | 세션을 시작하고 바로 돌아온다. 접속은 뒤에서 한다. `warn`은 `nil`이어도 된다. `ctx`가 끝나면 세션도 끝난다. |
 | `s.Report(outcome, counts)` | 최신 결과를 기록하고 바로 돌아온다. `outcome`은 `"success"`나 `"failure"`다. 보내기 전에 다시 부르면 마지막 것만 보낸다. |
-| `s.Close()` | 보내지 못한 마지막 보고를 3초까지 기다린 뒤 연결을 닫는다. 등록은 해제하지 않는다. |
+| `s.Close()` | 마지막 보고를 최대 3초 기다린 뒤 취소하고 정리를 최대 1초 더 기다린다. 등록은 해제하지 않는다. |
 
-`Report`와 `Close`는 값을 돌려주지 않는다. 접속·전송 실패는 `warn`으로만 알리고 업무를 막지 않는다. 연결이 끊기면 그 세션은 다시 접속하지 않는다.
+`Report`와 `Close`는 값을 돌려주지 않는다. 접속·전송 실패는 `warn`으로 알린다. 여러 고루틴에서 호출될 수 있으므로 콜백은 동시 호출에 안전하고 신속하게 반환해야 한다. 연결이 끊기면 그 세션은 다시 접속하지 않는다.
 
 | 환경변수 | 쓰임 |
 |---|---|
@@ -349,20 +364,16 @@ WebSocket 텍스트 메시지 하나에 UTF-8 JSON 객체 하나를 담는다. �
 
 연결이 살아 있는지와 업무가 정상인지는 따로 확인한다.
 
-### 아직 정하지 않은 것
+### 메시지 계약 v1에서 통일하지 않은 항목
 
 | 항목 | 정할 것 |
 |---|---|
 | 거절 | `code` 값의 목록, 거절한 뒤 연결을 유지할지 |
 | 인증 실패 | WebSocket을 열기 전에 거절할 때의 HTTP 상태 코드 |
 | 재접속 | 토문이 스스로 다시 접속할지, 접속 간격과 응답 제한 시간 |
-| 설정 | 주소와 토큰을 설정하는 방법, `connect`와 `send` 명령의 형태 |
+| 설정 | 각 토문의 연결 명령과 설정 방식. Go 공용 세션은 위 환경변수를 사용한다. |
 
 ## `tomun check` · 보류
-
-```sh
-tomun check yongol
-```
 
 **구현과 판정 기준 확정을 보류했다.** 다시 시작할 때도 다음 방침은 유지한다.
 
@@ -386,3 +397,7 @@ tomun check yongol
 | `yongol/cli/custom/pkg/broker/` | WebSocket과 PostgreSQL 입출력, 서버 시험 |
 | `go/` | 독립 Go SDK와 합성 서버 시험. `session.go`는 공용 세션, `lock_*.go`는 운영체제별 파일 잠금 |
 | `yongol/cli/services/app/Check.md` | `tomun check`의 업무 명세(Tangdown) |
+
+## 라이선스
+
+Tomun의 서버 명세와 구현, Go SDK는 [MIT 라이선스](LICENSE)를 따른다. 의존성의 라이선스와 원문 위치는 [NOTICE](NOTICE)에 정리했다. 실행 파일을 배포할 때는 실제 빌드에 포함된 모듈의 고지도 함께 확인한다.
